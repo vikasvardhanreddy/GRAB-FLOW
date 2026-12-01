@@ -94,6 +94,24 @@ def test_production_rejects_missing_password_hash(monkeypatch):
             pass
 
 
+def test_production_accepts_well_formed_password_hash(monkeypatch):
+    from app import main
+
+    monkeypatch.setattr(main, "check_media_tools", lambda: None)
+    monkeypatch.setattr(main, "APP_ENV", "production")
+    monkeypatch.setattr(main, "GRABFLOW_USERNAME", "admin")
+    salt = b"0123456789abcdef"
+    digest = hashlib.pbkdf2_hmac("sha256", b"a private test password", salt, 100_000).hex()
+    monkeypatch.setattr(
+        main,
+        "GRABFLOW_PASSWORD_HASH",
+        f"pbkdf2_sha256$100000${salt.hex()}${digest}",
+    )
+
+    with TestClient(app):
+        assert main.parse_password_hash(main.GRABFLOW_PASSWORD_HASH) is not None
+
+
 def test_rate_limit_blocks_repeated_analysis_requests(monkeypatch):
     from app import main
 

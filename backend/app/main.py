@@ -59,21 +59,29 @@ MAX_FILE_SIZE_BYTES = positive_int_setting("MAX_FILE_SIZE_BYTES", 1024**3)
 RATE_LIMIT_PER_MINUTE = positive_int_setting("RATE_LIMIT_PER_MINUTE", 30)
 
 
-def password_hash_valid(password: str, encoded_hash: str) -> bool:
+def parse_password_hash(encoded_hash: str) -> tuple[int, bytes, bytes] | None:
     try:
         scheme, iterations_text, salt_hex, digest_hex = encoded_hash.split("$")
         iterations = int(iterations_text)
         salt = bytes.fromhex(salt_hex)
         expected = bytes.fromhex(digest_hex)
     except (ValueError, TypeError):
-        return False
+        return None
     if (
         scheme != "pbkdf2_sha256"
         or not 100_000 <= iterations <= 2_000_000
         or len(salt) != 16
         or len(expected) != 32
     ):
+        return None
+    return iterations, salt, expected
+
+
+def password_hash_valid(password: str, encoded_hash: str) -> bool:
+    parsed = parse_password_hash(encoded_hash)
+    if parsed is None:
         return False
+    iterations, salt, expected = parsed
     actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
     return hmac.compare_digest(actual, expected)
 
@@ -378,7 +386,7 @@ async def scheduled_ytdlp_update():
 async def lifespan(_app):
     check_media_tools()
     if APP_ENV == "production" and (
-        not GRABFLOW_USERNAME or not password_hash_valid("configuration-check", GRABFLOW_PASSWORD_HASH)
+        not GRABFLOW_USERNAME or parse_password_hash(GRABFLOW_PASSWORD_HASH) is None
     ):
         raise RuntimeError(
             "Production requires GRABFLOW_USERNAME and a valid GRABFLOW_PASSWORD_HASH. "
