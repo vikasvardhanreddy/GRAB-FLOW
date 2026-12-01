@@ -1,6 +1,4 @@
-# GRAB-FLOW
-⚡ GrabFlow: a fast, modern video downloader web app. Paste a link, pick a quality (4K to 144p or audio), and download with no quality loss. Built with React, FastAPI, yt-dlp and ffmpeg.
-# ⚡ GrabFlow
+⚡ GrabFlow
 
 A fast, modern video downloader with a neon, glassmorphism UI and smooth animations.
 Paste any video link, see every available quality, and download in one click.
