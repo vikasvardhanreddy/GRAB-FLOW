@@ -42,13 +42,21 @@ Update the pinned extractor with `sh scripts/update-ytdlp.sh`, then update the `
 
 ## Docker
 
-`docker compose up --build` starts the API and Vite development interface. For production, build the root `Dockerfile`; it serves the built frontend and API on port 8000, runs as an unprivileged user, and includes a health check. `.dockerignore` keeps local environments, dependency folders, and secret files out of the build context. Downloaded files are removed after a successful browser response; `python -m app.cleanup` can remove stale files left by interrupted processes.
+`docker compose up --build` starts the API and Vite development interface. For production, build the root `Dockerfile`; it serves the built frontend and API on the `PORT` environment variable (Render defaults to 10000), runs as an unprivileged user, and includes a health check. `.dockerignore` keeps local environments, dependency folders, and secret files out of the build context. Downloaded files are removed after a successful browser response; `python -m app.cleanup` can remove stale files left by interrupted processes.
+
+## Deploy to Render
+
+1. Generate a password hash locally with `python3 scripts/hash_password.py` and keep the output private.
+2. In Render, create a Blueprint from this GitHub repo. Render will prompt for `GRABFLOW_PASSWORD_HASH`; paste the generated hash there. The login username is `admin`.
+3. Deploy the Blueprint. It uses a free Singapore web service and `/api/health` for readiness checks.
+
+The free Render plan is for preview/testing, not production: it can sleep after 15 minutes without requests and its filesystem is temporary. A sleeping service takes about a minute to wake. Downloads are temporary and can be interrupted by restarts. For reliable production use, choose an always-on paid plan and set a spend limit in Render before upgrading.
 
 ## Security notes
 
-Local development binds to loopback. The API has no user accounts, admin routes, password storage, API keys, or database. Download job IDs are random capability tokens for progress, cancellation, and file delivery. The app validates submitted URLs and rejects non-public resolved IP addresses, but a DNS check alone cannot stop DNS rebinding or every redirect performed by third-party extractors. Do not expose the API directly to the public internet: place it behind an authentication gateway and an outbound network policy that blocks private, link-local, and metadata-service addresses. Keep `COOKIES_FILE` outside the project, restrict its file permissions, and never commit it. Real `.env` files, key files, and database files are ignored by Git.
+Local development binds to loopback. Production requires HTTP Basic authentication using `GRABFLOW_USERNAME` and a PBKDF2-SHA256 hash in `GRABFLOW_PASSWORD_HASH`; `/api/health` remains public for service checks. No password is committed to the repo. Download job IDs are random capability tokens for progress, cancellation, and file delivery. The app validates submitted URLs and rejects non-public resolved IP addresses, but a DNS check alone cannot stop DNS rebinding or every redirect performed by third-party extractors. Keep `COOKIES_FILE` outside the project, restrict its file permissions, and never commit it. Real `.env` files, key files, and database files are ignored by Git.
 
-Production responses add CSP and browser security headers; set `APP_ENV=production` behind HTTPS to enable HSTS. Production authentication should be enforced by the deployment gateway because this project has no account or identity system to authenticate against. Do not add a client-side API key: browser code is public.
+Production responses add CSP and browser security headers; set `APP_ENV=production` behind HTTPS to enable HSTS. Do not add a client-side API key: browser code is public.
 
 ## Checks
 

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
+import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -28,6 +32,9 @@ from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field, field_validator
 
 load_dotenv()
+APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
+GRABFLOW_USERNAME = os.getenv("GRABFLOW_USERNAME", "")
+GRABFLOW_PASSWORD_HASH = os.getenv("GRABFLOW_PASSWORD_HASH", "")
 DOWNLOAD_DIR = Path(os.getenv("DOWNLOAD_DIR", "/tmp/grabflow"))
 APP_ROOT = Path(__file__).resolve().parents[1]
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -50,6 +57,43 @@ def positive_int_setting(name: str, default: int) -> int:
 MAX_DURATION_SECONDS = positive_int_setting("MAX_DURATION_SECONDS", 6 * 60 * 60)
 MAX_FILE_SIZE_BYTES = positive_int_setting("MAX_FILE_SIZE_BYTES", 1024**3)
 RATE_LIMIT_PER_MINUTE = positive_int_setting("RATE_LIMIT_PER_MINUTE", 30)
+
+
+def password_hash_valid(password: str, encoded_hash: str) -> bool:
+    try:
+        scheme, iterations_text, salt_hex, digest_hex = encoded_hash.split("$")
+        iterations = int(iterations_text)
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(digest_hex)
+    except (ValueError, TypeError):
+        return False
+    if (
+        scheme != "pbkdf2_sha256"
+        or not 100_000 <= iterations <= 2_000_000
+        or len(salt) != 16
+        or len(expected) != 32
+    ):
+        return False
+    actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return hmac.compare_digest(actual, expected)
+
+
+def request_authenticated(request: Request) -> bool:
+    header = request.headers.get("authorization", "")
+    scheme, _, credentials = header.partition(" ")
+    if scheme.lower() != "basic" or not GRABFLOW_USERNAME or not GRABFLOW_PASSWORD_HASH:
+        return False
+    try:
+        decoded = base64.b64decode(credentials, validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return False
+    username, separator, password = decoded.partition(":")
+    return (
+        bool(separator)
+        and username.isascii()
+        and hmac.compare_digest(username, GRABFLOW_USERNAME)
+        and password_hash_valid(password, GRABFLOW_PASSWORD_HASH)
+    )
 
 
 def check_media_tools() -> None:
@@ -333,6 +377,13 @@ async def scheduled_ytdlp_update():
 @asynccontextmanager
 async def lifespan(_app):
     check_media_tools()
+    if APP_ENV == "production" and (
+        not GRABFLOW_USERNAME or not password_hash_valid("configuration-check", GRABFLOW_PASSWORD_HASH)
+    ):
+        raise RuntimeError(
+            "Production requires GRABFLOW_USERNAME and a valid GRABFLOW_PASSWORD_HASH. "
+            "Generate the hash with scripts/hash_password.py."
+        )
     updater = None
     if os.getenv("YT_DLP_AUTO_UPDATE", "0").lower() in {"1", "true", "yes"}:
         updater = asyncio.create_task(scheduled_ytdlp_update())
@@ -377,6 +428,11 @@ def add_security_headers(response, request: Request):
 
 @app.middleware("http")
 async def configured_rate_limit(request: Request, call_next):
+    if APP_ENV == "production" and request.url.path != "/api/health":
+        if not request_authenticated(request):
+            response = JSONResponse({"detail": "Authentication required."}, status_code=401)
+            response.headers["WWW-Authenticate"] = 'Basic realm="GrabFlow", charset="UTF-8"'
+            return add_security_headers(response, request)
     if request.method == "POST" and request.url.path in {"/api/analyze", "/api/download"}:
         content_length = request.headers.get("content-length")
         if content_length and content_length.isdigit() and int(content_length) > 65536:
