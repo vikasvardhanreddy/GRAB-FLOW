@@ -18,7 +18,3 @@ services:
         value: "30"
       - key: DOWNLOAD_DIR
         value: /tmp/grabflow
-      - key: GRABFLOW_USERNAME
-        value: admin
-      - key: GRABFLOW_PASSWORD_HASH
-        sync: false

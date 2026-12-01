@@ -1,5 +1,3 @@
-import base64
-import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -60,57 +58,16 @@ def test_security_headers_are_added_to_api_responses():
     assert response.headers["cache-control"] == "no-store"
 
 
-def test_production_requires_basic_auth_except_for_health(monkeypatch):
+def test_production_app_is_public(monkeypatch):
     from app import main
 
-    salt = b"0123456789abcdef"
-    password = "correct horse battery"
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 100_000).hex()
-    encoded_hash = f"pbkdf2_sha256$100000${salt.hex()}${digest}"
     monkeypatch.setattr(main, "APP_ENV", "production")
-    monkeypatch.setattr(main, "GRABFLOW_USERNAME", "admin")
-    monkeypatch.setattr(main, "GRABFLOW_PASSWORD_HASH", encoded_hash)
     client = TestClient(app)
 
-    denied = client.get("/")
-    assert denied.status_code == 401
-    assert denied.headers["www-authenticate"].startswith("Basic realm=")
+    public_response = client.post("/api/analyze", json={"url": "http://127.0.0.1/video"})
+    assert public_response.status_code == 422
+    assert public_response.json() != {"detail": "Authentication required."}
     assert client.get("/api/health").status_code == 200
-
-    credentials = base64.b64encode(f"admin:{password}".encode()).decode()
-    allowed = client.get("/", headers={"Authorization": f"Basic {credentials}"})
-    assert allowed.status_code != 401
-
-
-def test_production_rejects_missing_password_hash(monkeypatch):
-    from app import main
-
-    monkeypatch.setattr(main, "check_media_tools", lambda: None)
-    monkeypatch.setattr(main, "APP_ENV", "production")
-    monkeypatch.setattr(main, "GRABFLOW_USERNAME", "admin")
-    monkeypatch.setattr(main, "GRABFLOW_PASSWORD_HASH", "")
-    with pytest.raises(RuntimeError, match="GRABFLOW_PASSWORD_HASH"):
-        with TestClient(app):
-            pass
-
-
-def test_production_accepts_well_formed_password_hash(monkeypatch):
-    from app import main
-
-    monkeypatch.setattr(main, "check_media_tools", lambda: None)
-    monkeypatch.setattr(main, "APP_ENV", "production")
-    monkeypatch.setattr(main, "GRABFLOW_USERNAME", "admin")
-    salt = b"0123456789abcdef"
-    digest = hashlib.pbkdf2_hmac("sha256", b"a private test password", salt, 100_000).hex()
-    monkeypatch.setattr(
-        main,
-        "GRABFLOW_PASSWORD_HASH",
-        f"pbkdf2_sha256$100000${salt.hex()}${digest}",
-    )
-
-    with TestClient(app):
-        assert main.parse_password_hash(main.GRABFLOW_PASSWORD_HASH) is not None
-
 
 def test_rate_limit_blocks_repeated_analysis_requests(monkeypatch):
     from app import main

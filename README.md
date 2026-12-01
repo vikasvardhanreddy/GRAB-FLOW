@@ -46,15 +46,14 @@ Update the pinned extractor with `sh scripts/update-ytdlp.sh`, then update the `
 
 ## Deploy to Render
 
-1. Generate a password hash locally with `python3 scripts/hash_password.py` and keep the output private.
-2. In Render, create a Blueprint from this GitHub repo. Render will prompt for `GRABFLOW_PASSWORD_HASH`; paste the generated hash there. The login username is `admin`.
-3. Deploy the Blueprint. It uses a free Singapore web service and `/api/health` for readiness checks.
+1. In Render, create a Blueprint from this GitHub repo.
+2. Deploy the Blueprint. It uses a free Singapore web service and `/api/health` for readiness checks. The web app is publicly accessible.
 
 The free Render plan is for preview/testing, not production: it can sleep after 15 minutes without requests and its filesystem is temporary. A sleeping service takes about a minute to wake. Downloads are temporary and can be interrupted by restarts. For reliable production use, choose an always-on paid plan and set a spend limit in Render before upgrading.
 
 ## Security notes
 
-Local development binds to loopback. Production requires HTTP Basic authentication using `GRABFLOW_USERNAME` and a PBKDF2-SHA256 hash in `GRABFLOW_PASSWORD_HASH`; `/api/health` remains public for service checks. No password is committed to the repo. Download job IDs are random capability tokens for progress, cancellation, and file delivery. The app validates submitted URLs and rejects non-public resolved IP addresses, but a DNS check alone cannot stop DNS rebinding or every redirect performed by third-party extractors. Keep `COOKIES_FILE` outside the project, restrict its file permissions, and never commit it. Real `.env` files, key files, and database files are ignored by Git.
+The production web app is publicly accessible. `/api/health` is public for service checks, and analyze/download endpoints retain request-size and rate limits. Download job IDs are random capability tokens for progress, cancellation, and file delivery. The app validates submitted URLs and rejects non-public resolved IP addresses, but a DNS check alone cannot stop DNS rebinding or every redirect performed by third-party extractors. Keep `COOKIES_FILE` outside the project, restrict its file permissions, and never commit it. Real `.env` files, key files, and database files are ignored by Git.
 
 Production responses add CSP and browser security headers; set `APP_ENV=production` behind HTTPS to enable HSTS. Do not add a client-side API key: browser code is public.
 
