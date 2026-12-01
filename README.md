@@ -1,35 +1,83 @@
-⚡ GrabFlow
+# GrabFlow
 
-A fast, modern video downloader with a neon, glassmorphism UI and smooth animations.
-Paste any video link, see every available quality, and download in one click.
+GrabFlow analyzes video links, presents available source qualities, and downloads video or audio with a small FastAPI service and React interface. It uses yt-dlp extractors for YouTube, Instagram Reels, TikTok, X, Facebook, Vimeo, Reddit, and many other supported sites. Site support can change as those services change.
 
-## ✨ Features
-- 🔗 Paste any link and instantly analyze it
-- 🎞️ Choose from 4K, 1440p, 1080p, 720p, 480p, 360p and more
-- 🎧 Audio options: original, MP3 320k, WAV, FLAC
-- 💎 Lossless merging with ffmpeg (stream copy, no re-encoding)
-- 📊 Live progress: speed, ETA and stages
-- 🌗 Dark and light mode
-- 🍪 Cookie consent banner, Privacy and Cookie policy pages
-- 📱 Fully responsive and accessible
-- 🎨 Animated gradient background, 3D tilt cards, confetti on success
+## Requirements
 
-## 🛠️ Tech Stack
-**Frontend:** React, Vite, TypeScript, Tailwind CSS, Framer Motion
-**Backend:** Python, FastAPI, yt-dlp, ffmpeg
+- Python 3.11
+- Node.js 20 or later and npm
+- `ffmpeg` and `ffprobe` on `PATH`
 
-## 🚀 Quick Start
-```bash
-git clone https://github.com/YOUR_USERNAME/grabflow.git
-cd grabflow
+On macOS use `brew install ffmpeg`; on Windows use `winget install Gyan.FFmpeg`; on Debian/Ubuntu use `sudo apt update && sudo apt install ffmpeg`. The API exits at startup with these instructions if either binary is missing.
+
+## Local setup
+
+```sh
+cp backend/.env.example backend/.env
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements.txt
 npm install
+npm --prefix frontend install
 npm run dev
 ```
-Requires **Node 18+**, **Python 3.11+** and **ffmpeg** installed.
 
-## 🌍 Deployment
-- Frontend: Vercel / Netlify
-- Backend: Render / Railway (Docker)
+Open `http://localhost:5173`. The API listens at `http://localhost:8000`; its health endpoint is `/api/health`.
 
-## 📄 License
+## Configuration
+
+All settings are optional. Copy `backend/.env.example` to `backend/.env`.
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `MAX_DURATION_SECONDS` | Maximum accepted media duration; must be positive | `21600` (6 hours) |
+| `MAX_FILE_SIZE_BYTES` | Maximum download size; must be positive | `1073741824` (1 GiB) |
+| `RATE_LIMIT_PER_MINUTE` | Analyze/download requests allowed per client per minute | `30` |
+| `COOKIES_FILE` | yt-dlp Netscape-format cookies file | unset |
+| `PROXY_URL` | Proxy URL passed to yt-dlp | unset |
+| `DOWNLOAD_DIR` | Temporary download location | `/tmp/grabflow` |
+| `FRONTEND_ORIGIN` | Allowed browser origin | `http://localhost:5173` |
+
+Update the pinned extractor with `sh scripts/update-ytdlp.sh`, then update the `yt-dlp` pin in `backend/requirements.txt` to the version you verified. Automatic runtime updates are off; update and redeploy through a reviewed dependency change.
+
+## Docker
+
+`docker compose up --build` starts the API and Vite development interface. For production, build the root `Dockerfile`; it serves the built frontend and API on port 8000, runs as an unprivileged user, and includes a health check. `.dockerignore` keeps local environments, dependency folders, and secret files out of the build context. Downloaded files are removed after a successful browser response; `python -m app.cleanup` can remove stale files left by interrupted processes.
+
+## Security notes
+
+Local development binds to loopback. The API has no user accounts, admin routes, password storage, API keys, or database. Download job IDs are random capability tokens for progress, cancellation, and file delivery. The app validates submitted URLs and rejects non-public resolved IP addresses, but a DNS check alone cannot stop DNS rebinding or every redirect performed by third-party extractors. Do not expose the API directly to the public internet: place it behind an authentication gateway and an outbound network policy that blocks private, link-local, and metadata-service addresses. Keep `COOKIES_FILE` outside the project, restrict its file permissions, and never commit it. Real `.env` files, key files, and database files are ignored by Git.
+
+Production responses add CSP and browser security headers; set `APP_ENV=production` behind HTTPS to enable HSTS. Production authentication should be enforced by the deployment gateway because this project has no account or identity system to authenticate against. Do not add a client-side API key: browser code is public.
+
+## Checks
+
+```sh
+npm run build
+npm run lint
+npm run typecheck
+npm --prefix frontend test
+cd backend && python -m ruff check app tests && python -m pytest
+```
+
+## Troubleshooting
+
+- **ffmpeg missing:** install the platform package above and verify `ffmpeg -version` and `ffprobe -version` work in the same shell that starts the API.
+- **Extractor out of date:** run `sh scripts/update-ytdlp.sh`; some sites change frequently.
+- **Port in use:** change the API port in `package.json` and Vite proxy in `frontend/vite.config.ts`, or stop the process holding ports 8000/5173.
+- **Blocked request or login required:** some sources restrict automated access or require a session. A 403 triggers one retry with a combined source format; if the clip still needs a login, configure `COOKIES_FILE` or `PROXY_URL`. YouTube may require a provider token for some formats; yt-dlp documents this in its [extractor guidance](https://github.com/yt-dlp/yt-dlp/wiki/Extractors). Network timeouts are bounded and can be retried.
+- **Quality/container:** the listed formats reflect streams advertised by the source at analysis time. Every video download is delivered as one MP4 with video and audio tracks. GrabFlow copies compatible streams where possible; for sources up to 4K, it converts video to H.264 and audio to AAC for broad playback support. Larger source video keeps its codec to preserve the selected resolution.
+
+## API
+
+- `POST /api/analyze` with `{ "url": "https://…", "wholePlaylist": false }`
+- `POST /api/download` with `{ "url": "https://…", "mode": "video", "height": 1080 }` or an audio format (`original`, `mp3`, `wav`, `flac`)
+- `GET /api/progress/{jobId}` streams Server-Sent Event status
+- `GET /api/file/{jobId}` serves the completed file and removes its temporary copy after the response
+- `DELETE /api/download/{jobId}` cancels a job
+
+The service does not write submitted URLs to application logs. Treat a cookies file as sensitive and keep it outside source control.
+
+## License
+
 MIT

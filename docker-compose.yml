@@ -1,0 +1,26 @@
+services:
+  api:
+    build: ./backend
+    ports: ["127.0.0.1:8000:8000"]
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DOWNLOAD_DIR: /tmp/grabflow
+      FRONTEND_ORIGIN: http://localhost:5173
+      YT_DLP_AUTO_UPDATE: "0"
+    volumes:
+      - grabflow-temp:/tmp/grabflow
+    restart: unless-stopped
+  web:
+    image: node:20-alpine
+    working_dir: /app
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    ports: ["127.0.0.1:5173:5173"]
+    volumes:
+      - ./frontend:/app
+      - grabflow-node-modules:/app/node_modules
+    depends_on: [api]
+volumes:
+  grabflow-temp:
+  grabflow-node-modules:
